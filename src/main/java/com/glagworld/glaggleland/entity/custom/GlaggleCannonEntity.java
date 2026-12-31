@@ -1,5 +1,6 @@
 package com.glagworld.glaggleland.entity.custom;
 
+import com.glagworld.glaggleland.entity.ModEntities;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
@@ -116,107 +117,17 @@ public class GlaggleCannonEntity extends Mob {
             timer--;
         }
 
-        if (waitingToCheck && launchCarrier != null && carrierLaunchTicks > 0) {
-            applyLaunchVelocity(launchCarrier);
-
-            if (!waitingToCheck) {
-                return;
-            }
-
-            carrierLaunchTicks--;
-
-        }
 
         if (timer == 0 && waitingToLaunch) {
             timer = -1;
             waitingToLaunch = false;
             launchPlayer();
-        } else if (timer == 0 && waitingToCheck) {
-
-            timer = -1;
-            waitingToCheck = false;
-            sendPlayer();
         }
     }
 
 
-    private void launchedCollision() {
-
-        sittingPlayer.displayClientMessage(Component.literal("You collided!"), false);
-
-        double posX = launchCarrier.getX();
-        double posY = launchCarrier.getY();
-        double posZ = launchCarrier.getZ();
-
-        sittingPlayer.stopRiding();
-        sittingPlayer.teleportTo(posX, posY, posZ);
-
-        this.level().explode(
-                launchCarrier,
-                posX,posY,posZ,
-                100,
-                Level.ExplosionInteraction.TNT
-        );
-
-        clearLaunchCarrier();
-
-        waitingToCheck = false;
-        timer = -1;
-        sittingPlayer = null;
-
-    }
 
 
-    private void sendPlayer() {
-        Vec3 playerPos = sittingPlayer.getPosition(1);
-
-
-        if (playerPos.y < 100) {
-            clearLaunchCarrier();
-            sittingPlayer = null;
-            return;
-        }
-
-        clearLaunchCarrier();
-
-        ResourceKey<Level> dimension = ResourceKey.create(
-                Registries.DIMENSION,
-                ResourceLocation.fromNamespaceAndPath("glaggleland","glaggleland")
-        );
-
-        Vec3 cannonPosition = new Vec3(self().position().toVector3f());
-
-        RandomGenerator randomGenerator = RandomGenerator.getDefault();
-
-        Vec3 newPosition = new Vec3(
-                cannonPosition.x + randomGenerator.nextFloat(30,200),
-                randomGenerator.nextFloat(200,300),
-                cannonPosition.z + randomGenerator.nextFloat(30,200));
-
-        DimensionTransition transition = new DimensionTransition(
-                getServer().getLevel(dimension),
-                newPosition,
-                Vec3.ZERO,
-                sittingPlayer.getYRot(),
-                sittingPlayer.getXRot(),
-                DimensionTransition.PLAY_PORTAL_SOUND
-        );
-
-        MobEffectInstance effectInstance = new MobEffectInstance(
-                MobEffects.SLOW_FALLING,
-                600,
-                -1,
-                false,
-                false
-        );
-
-
-
-        sittingPlayer.changeDimension(transition);
-        sittingPlayer.addEffect(effectInstance);
-        sittingPlayer = null;
-
-    }
 
     private void launchPlayer() {
         if (isVehicle()) {
@@ -236,7 +147,10 @@ public class GlaggleCannonEntity extends Mob {
     }
 
     private void startCarrierLaunch(Entity passenger) {
-        ArmorStand carrier = new ArmorStand(EntityType.ARMOR_STAND, this.level());
+        CannonLauncherEntity carrier = new CannonLauncherEntity(ModEntities.CANNON_LAUNCHER_ENTITY.get(), this.level());
+
+        Vec3 forward = this.getLookAngle().normalize().yRot((float) Math.toRadians(90)).scale(8.0);
+        carrier.absRotateTo((float)forward.x,(float)forward.y);
 
         carrier.moveTo(passenger.getX(), passenger.getY(), passenger.getZ(), passenger.getYRot(), passenger.getXRot());
         carrier.setInvisible(true);
@@ -256,26 +170,10 @@ public class GlaggleCannonEntity extends Mob {
         carrierLaunchTicks = LAUNCH_LENGTH;
         waitingToCheck = true;
         timer = 60;
-        applyLaunchVelocity(carrier);
+
+        carrier.startLaunching(passenger);
     }
 
-
-    private void applyLaunchVelocity(Entity entity) {
-        Vec3 forward = this.getLookAngle().normalize().yRot((float) Math.toRadians(90)).scale(8.0);
-        Vec3 launchVelocity = new Vec3(forward.x, 6.0, forward.z);
-
-        entity.setDeltaMovement(launchVelocity);
-        entity.move(MoverType.SELF, launchVelocity);
-
-        if (entity.horizontalCollision || entity.verticalCollision) {
-            launchedCollision();
-            return;
-        }
-
-        entity.fallDistance = 0.0F;
-        entity.hurtMarked = true;
-        entity.hasImpulse = true;
-    }
 
     private void clearLaunchCarrier() {
         if (launchCarrier != null) {
@@ -286,17 +184,6 @@ public class GlaggleCannonEntity extends Mob {
         carrierLaunchTicks = 0;
     }
 
-    @Override
-    public void onRemovedFromLevel() {
-        System.out.print("Removal reason: ");
-        System.out.println(getRemovalReason());
-        if(!this.level().isClientSide() && getRemovalReason() == RemovalReason.UNLOADED_TO_CHUNK && sittingPlayer != null) {
-            sendPlayer();
-            sittingPlayer = null;
-            timer = -1;
-        }
-        super.onRemovedFromLevel();
-    }
 
     @Override
     protected InteractionResult mobInteract(Player player, InteractionHand hand) {
